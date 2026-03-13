@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Business Intelligence Prototype</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.sheetjs.com/xlsx-latest/package/dist/xlsx.full.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        .chart-container { position: relative; height: 300px; width: 100%; }
+        .bg-gradient { background: linear-gradient(135deg, #1e3a8a 0%, #2563eb 100%); }
+    </style>
+</head>
+<body class="bg-gray-50 text-gray-800 font-sans">
+
+    <div class="min-h-screen p-4 md:p-8">
+        <div class="max-w-7xl mx-auto mb-8 flex flex-col md:flex-row md:items-center justify-between gap-6 bg-white p-6 rounded-2xl shadow-sm border border-gray-100">
+            <div>
+                <h1 class="text-3xl font-extrabold text-blue-900 tracking-tight">📊 Dashboard Phân Tích Dữ Liệu</h1>
+                <p class="text-gray-500 mt-1">Hỗ trợ file Excel (.xlsx) và CSV - Cập nhật Real-time</p>
+            </div>
+            <div class="flex items-center">
+                <input type="file" id="uploadFile" accept=".xlsx, .xls, .csv" class="hidden">
+                <label for="uploadFile" class="bg-blue-600 hover:bg-blue-700 text-white px-8 py-3 rounded-xl cursor-pointer transition-all shadow-md hover:shadow-lg font-semibold flex items-center gap-2">
+                    <span>📁 Tải File Dữ Liệu</span>
+                </label>
+            </div>
+        </div>
+
+        <div class="max-w-7xl mx-auto grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
+            <div class="bg-white p-6 rounded-2xl shadow-sm border-l-4 border-blue-500">
+                <p class="text-xs font-bold text-gray-400 uppercase tracking-wider">Tổng Doanh Thu</p>
+                <h2 id="kpi-revenue" class="text-3xl font-black text-gray-800 mt-2">0 VNĐ</h2>
+            </div>
+            <div class="bg-white p-6 rounded-2xl shadow-sm border-l-4 border-green-500">
+                <p class="text-xs font-bold text-gray-400 uppercase tracking-wider">Tổng Đơn Hàng</p>
+                <h2 id="kpi-orders" class="text-3xl font-black text-gray-800 mt-2">0</h2>
+            </div>
+            <div class="bg-white p-6 rounded-2xl shadow-sm border-l-4 border-purple-500">
+                <p class="text-xs font-bold text-gray-400 uppercase tracking-wider">Giá Trị Trung Bình Đơn</p>
+                <h2 id="kpi-avg" class="text-3xl font-black text-gray-800 mt-2">0 VNĐ</h2>
+            </div>
+        </div>
+
+        <div class="max-w-7xl mx-auto grid grid-cols-1 lg:grid-cols-2 gap-8">
+            <div class="bg-white p-6 rounded-2xl shadow-sm border border-gray-100">
+                <h3 class="text-lg font-bold mb-6 text-gray-700 flex items-center gap-2">📈 Xu hướng Doanh thu</h3>
+                <div class="chart-container"><canvas id="revenueChart"></canvas></div>
+            </div>
+            <div class="bg-white p-6 rounded-2xl shadow-sm border border-gray-100">
+                <h3 class="text-lg font-bold mb-6 text-gray-700 flex items-center gap-2">🏆 Top 5 Sản phẩm</h3>
+                <div class="chart-container"><canvas id="productChart"></canvas></div>
+            </div>
+            <div class="bg-white p-6 rounded-2xl shadow-sm border border-gray-100">
+                <h3 class="text-lg font-bold mb-6 text-gray-700 flex items-center gap-2">🌐 Nguồn đơn hàng</h3>
+                <div class="chart-container"><canvas id="sourceChart"></canvas></div>
+            </div>
+            <div class="bg-white p-6 rounded-2xl shadow-sm border border-gray-100">
+                <h3 class="text-lg font-bold mb-6 text-gray-700 flex items-center gap-2">🔄 Trạng thái đơn</h3>
+                <div class="chart-container"><canvas id="statusChart"></canvas></div>
+            </div>
+        </div>
+
+        <div class="max-w-7xl mx-auto mt-8">
+            <div class="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
+                <div class="p-6 border-b border-gray-50 flex justify-between items-center bg-gray-50/50">
+                    <h3 class="font-bold text-gray-700 text-lg">Chi tiết 20 giao dịch mới nhất</h3>
+                </div>
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left" id="dataTable">
+                        <thead>
+                            <tr class="bg-white text-xs font-bold text-gray-400 uppercase border-b">
+                                <th class="px-6 py-4">Ngày tạo</th>
+                                <th class="px-6 py-4">Mã Đơn hàng</th>
+                                <th class="px-6 py-4">Nhân viên</th>
+                                <th class="px-6 py-4">Sản phẩm</th>
+                                <th class="px-6 py-4 text-right">Doanh thu</th>
+                            </tr>
+                        </thead>
+                        <tbody class="text-sm divide-y divide-gray-50">
+                            </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let charts = {};
+
+        document.getElementById('uploadFile').addEventListener('change', function(e) {
+            const file = e.target.files[0];
+            if (!file) return;
+            
+            const reader = new FileReader();
+            reader.onload = function(event) {
+                const data = new Uint8Array(event.target.result);
+                const workbook = XLSX.read(data, { type: 'array' });
+                const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
+                const jsonData = XLSX.utils.sheet_to_json(firstSheet, { defval: "" });
+                processData(jsonData);
+            };
+            reader.readAsArrayBuffer(file);
+        });
+
+        function processData(raw) {
+            let processed = [];
+            let lastOrder = {};
+
+            raw.forEach(row => {
+                if (row['Mã đơn hàng']) {
+                    lastOrder = {
+                        date: row['Ngày tạo đơn'],
+                        id: row['Mã đơn hàng'],
+                        status: row['Trạng thái'],
+                        user: row['Người tạo'],
+                        source: row['Nguồn đơn'],
+                        revenue: parseFloat(row['Tổng tiền đơn hàng (trừ chiết khấu)']) || 0
+                    };
+                }
+                if (row['Sản phẩm']) {
+                    processed.push({
+                        ...lastOrder,
+                        product: row['Sản phẩm'],
+                        qty: parseInt(row['Số lượng']) || 0
+                    });
+                }
+            });
+
+            updateDashboard(processed);
+        }
+
+        function updateDashboard(data) {
+            const uniqueOrders = [...new Map(data.map(item => [item.id, item])).values()];
+            const totalRevenue = uniqueOrders.reduce((sum, item) => sum + item.revenue, 0);
+            const totalOrders = uniqueOrders.length;
+            const avgVal = totalOrders > 0 ? totalRevenue / totalOrders : 0;
+
+            document.getElementById('kpi-revenue').innerText = totalRevenue.toLocaleString('vi-VN') + ' ₫';
+            document.getElementById('kpi-orders').innerText = totalOrders.toLocaleString('vi-VN');
+            document.getElementById('kpi-avg').innerText = Math.round(avgVal).toLocaleString('vi-VN') + ' ₫';
+
+            // Chart 1: Revenue Timeline
+            const revByDate = {};
+            uniqueOrders.forEach(o => { revByDate[o.date] = (revByDate[o.date] || 0) + o.revenue; });
+            updateChart('revenueChart', 'line', Object.keys(revByDate), Object.values(revByDate), 'Doanh thu', '#2563eb');
+
+            // Chart 2: Top Products
+            const prodCount = {};
+            data.forEach(d => { prodCount[d.product] = (prodCount[d.product] || 0) + d.qty; });
+            const topProds = Object.entries(prodCount).sort((a,b) => b[1]-a[1]).slice(0, 5);
+            updateChart('productChart', 'bar', topProds.map(p => p[0]), topProds.map(p => p[1]), 'Số lượng', '#3b82f6');
+
+            // Chart 3: Sources
+            const sourceCount = {};
+            uniqueOrders.forEach(o => { sourceCount[o.source] = (sourceCount[o.source] || 0) + 1; });
+            updateChart('sourceChart', 'doughnut', Object.keys(sourceCount), Object.values(sourceCount), 'Nguồn');
+
+            // Chart 4: Status
+            const statusCount = {};
+            uniqueOrders.forEach(o => { statusCount[o.status] = (statusCount[o.status] || 0) + 1; });
+            updateChart('statusChart', 'pie', Object.keys(statusCount), Object.values(statusCount), 'Trạng thái');
+
+            // Update Table
+            const tbody = document.querySelector('#dataTable tbody');
+            tbody.innerHTML = '';
+            data.slice(0, 20).forEach(row => {
+                tbody.innerHTML += `
+                    <tr class="hover:bg-blue-50/50 transition-colors">
+                        <td class="px-6 py-4 font-medium text-gray-600">${row.date || ''}</td>
+                        <td class="px-6 py-4 font-mono text-xs font-bold text-blue-600">${row.id || ''}</td>
+                        <td class="px-6 py-4 text-gray-600">${row.user || ''}</td>
+                        <td class="px-6 py-4 text-gray-600 truncate max-w-[200px]">${row.product || ''}</td>
+                        <td class="px-6 py-4 text-right font-bold text-gray-800">${(row.revenue || 0).toLocaleString('vi-VN')}</td>
+                    </tr>
+                `;
+            });
+        }
+
+        function updateChart(canvasId, type, labels, data, label, color) {
+            if (charts[canvasId]) charts[canvasId].destroy();
+            const ctx = document.getElementById(canvasId).getContext('2d');
+            const colors = ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#06b6d4'];
+
+            charts[canvasId] = new Chart(ctx, {
+                type: type,
+                data: {
+                    labels: labels,
+                    datasets: [{
+                        label: label,
+                        data: data,
+                        backgroundColor: type === 'line' || type === 'bar' ? color + '20' : colors,
+                        borderColor: type === 'line' || type === 'bar' ? color : '#fff',
+                        borderWidth: 2,
+                        pointBackgroundColor: color,
+                        tension: 0.4,
+                        fill: true
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: { legend: { display: type !== 'line' && type !== 'bar', position: 'bottom' } },
+                    scales: type === 'line' || type === 'bar' ? { y: { beginAtZero: true } } : {}
+                }
+            });
+        }
+    </script>
+</body>
+</html>
